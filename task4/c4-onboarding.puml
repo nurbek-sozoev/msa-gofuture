@@ -1,0 +1,39 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+AddElementTag("new", $bgColor="#c62828", $borderColor="#8e0000", $fontColor="#ffffff", $legendText="Изменение")
+AddRelTag("new", $textColor="#c62828", $lineColor="#c62828", $legendText="Шаг подключения")
+
+LAYOUT_TOP_DOWN()
+
+title GoFuture. Подключение нового партнёра. Номера обозначают порядок шагов.
+
+Person(gf_manager, "Менеджер GoFuture")
+Person(partner_admin, "Администратор партнёра")
+
+System_Boundary(region, "Регион партнёра") {
+    Container(portal, "Портал партнёра", "", "Админка GoFuture", $tags="new")
+    Container(tenant_svc, "Tenant Service", "", "Выполняет шаги подключения по порядку", $tags="new")
+
+    Container(keycloak, "Keycloak", "", "", $tags="new")
+    ContainerDb(pg, "Кластер PostgreSQL")
+    Container(secrets, "Секреты")
+    Container(gateway, "API Gateway")
+    Container(grafana, "Grafana и Alertmanager")
+    ContainerQueue(kafka, "Kafka")
+    Container(services, "Сервисы")
+}
+
+Rel(gf_manager, portal, "1. Заявка: название, регион, функции, тарифы", $tags="new")
+Rel(portal, tenant_svc, "2. Создать партнёра", $tags="new")
+Rel(tenant_svc, keycloak, "3. Realm, роли, связь с SSO партнёра", $tags="new")
+Rel(tenant_svc, pg, "4. БД партнёра и миграции", $tags="new")
+Rel(tenant_svc, secrets, "5. Пароль БД партнёра", $tags="new")
+Rel(tenant_svc, gateway, "6. Лимиты запросов партнёра", $tags="new")
+Rel(tenant_svc, grafana, "7. Дашборд и алерты партнёра", $tags="new")
+Rel(tenant_svc, kafka, "8. TenantActivated", $tags="new")
+Rel(kafka, services, "Загружают настройки партнёра")
+Rel(keycloak, partner_admin, "9. Приглашение", $tags="new")
+
+SHOW_LEGEND()
+@enduml

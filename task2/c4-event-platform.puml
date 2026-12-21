@@ -1,0 +1,113 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_TOP_DOWN()
+
+title GoFuture. Событийная платформа (C2), один регион
+
+Person(passenger, "Пассажир")
+Person(driver, "Водитель")
+Person(sre, "SRE и дежурный команды")
+
+System_Boundary(region, "Набор контейнеров в каждом регионе одинаковый") {
+    Container(apps, "Мобильные приложения и веб-портал", "iOS/Android/Huawei, React/Vue.js")
+    Container(gateway, "API Gateway", "Kong")
+
+    Boundary(booking_b, "Booking") {
+        Container(booking, "Booking Service", "Python/FastAPI", "Заказ поездки. Оркестратор саги заказа")
+        ContainerDb(booking_db, "Booking DB", "PostgreSQL", "Заказы, состояние саг, outbox")
+    }
+    Boundary(payments_b, "Payments") {
+        Container(payments, "Payments Service", "Python/FastAPI", "Блокировка суммы на карте, списание, возврат")
+        ContainerDb(payments_db, "Payments DB", "PostgreSQL", "Платежи, outbox")
+    }
+    Boundary(driver_b, "Driver") {
+        Container(driver_svc, "Driver Service", "Python/FastAPI", "Статус водителя на линии")
+        ContainerDb(driver_db, "Driver DB", "PostgreSQL", "Водители, outbox")
+    }
+    Boundary(geo_b, "Geography") {
+        Container(geo, "Geography Service", "Python/FastAPI", "Приём координат, поиск кандидатов")
+        ContainerDb(geo_db, "Geo Index", "Elasticsearch + Redis")
+    }
+    Boundary(pricing_b, "Pricing") {
+        Container(pricing, "Pricing Service", "Python/FastAPI", "Цена заказа по тарифу и коэффициенту зоны")
+        ContainerDb(pricing_db, "Pricing DB", "PostgreSQL + Redis", "Тарифы, текущие коэффициенты")
+        Container(flink_surge, "Задача Flink", "Flink", "Спрос и предложение по зонам, коэффициент цены")
+    }
+    Container(notification, "Notification Service", "Python/FastAPI", "Push-уведомления по событиям")
+
+    Boundary(kafka_b, "Событийная платформа") {
+        Container(connect, "Kafka Connect", "Debezium Outbox Event Router", "Читает таблицы outbox и публикует события")
+        ContainerQueue(kafka, "Kafka", "3 брокера в 3 зонах", "Топики {region}.{domain}.{type}")
+        Container(registry, "Schema Registry", "Avro, режим BACKWARD", "Схемы событий")
+    }
+
+    Boundary(fraud_b, "Fraud") {
+        Container(fraud, "Fraud Service", "Python/FastAPI", "Правила антифрода по событиям")
+        ContainerDb(fraud_db, "Fraud DB", "PostgreSQL + Redis", "Правила, счётчики по окнам")
+    }
+    Boundary(analytics_b, "Analytics") {
+        Container(flink_analytics, "Analytics Service", "Flink", "Загрузка событий в ClickHouse")
+        ContainerDb(clickhouse, "Analytics DB", "ClickHouse")
+    }
+
+    Boundary(mon_b, "Мониторинг") {
+        Container(otel, "OpenTelemetry Collector", "OTel", "Принимает трейсы и метрики сервисов")
+        Container(prometheus, "Prometheus", "Prometheus + Kafka Exporter", "Метрики сервисов, Kafka, Flink, Debezium")
+        Container(loki, "Loki", "Loki", "Логи")
+        Container(tempo, "Tempo", "Grafana Tempo", "Трейсы")
+        Container(alertmanager, "Alertmanager", "Alertmanager", "Маршрутизация алертов дежурным")
+        Container(grafana, "Grafana", "Grafana", "Дашборды по слоям")
+    }
+}
+
+
+Rel(passenger, apps, "Заказывает поездку")
+Rel(driver, apps, "Принимает заказ, отправляет координаты")
+Rel(apps, gateway, "REST", "HTTPS")
+Rel(gateway, booking, "Заказ", "REST")
+Rel(gateway, geo, "Координаты", "REST")
+
+Rel(booking, booking_db, "Заказ и событие в одной транзакции")
+Rel(payments, payments_db, "Платёж и событие в одной транзакции")
+Rel(driver_svc, driver_db, "SQL")
+Rel(geo, geo_db, "Геозапросы")
+Rel(pricing, pricing_db, "SQL")
+Rel(booking, pricing, "Цена заказа", "REST")
+Rel(booking, geo, "Кандидаты", "REST")
+
+Rel(connect, booking_db, "Читает outbox", "WAL")
+Rel(connect, payments_db, "Читает outbox", "WAL")
+Rel(connect, driver_db, "Читает outbox", "WAL")
+Rel(connect, kafka, "booking.events, payments.commands, payments.events, driver.events")
+Rel(geo, kafka, "geo.driver-locations", "Kafka producer")
+Rel(kafka, booking, "payments.events, driver.events, pricing.zone-stats")
+Rel(kafka, payments, "payments.commands")
+Rel(kafka, notification, "booking.events, payments.events")
+Rel(kafka, flink_surge, "booking.events, geo.driver-locations, driver.events")
+Rel(flink_surge, kafka, "pricing.surge, pricing.zone-stats")
+Rel(kafka, pricing, "pricing.surge")
+Rel(kafka, fraud, "booking.events, payments.events")
+Rel(fraud, fraud_db, "Счётчики")
+Rel(fraud, kafka, "fraud.events")
+Rel(kafka, flink_analytics, "Все доменные топики")
+Rel(flink_analytics, clickhouse, "Пакетная запись")
+Rel_R(kafka, registry, "Проверка схем")
+
+Rel(booking, otel, "Трейсы, метрики, логи", "OTLP")
+Rel(payments, otel, "Трейсы, метрики, логи", "OTLP")
+Rel(otel, tempo, "Трейсы")
+Rel(otel, loki, "Логи")
+Rel(prometheus, otel, "Забирает метрики")
+Rel(prometheus, kafka, "Забирает метрики брокеров и lag", "Kafka Exporter")
+Rel(prometheus, flink_surge, "Забирает метрики jobs", "Prometheus Reporter")
+Rel(prometheus, connect, "Забирает метрики Debezium", "JMX Exporter")
+Rel(prometheus, alertmanager, "Алерты")
+Rel(alertmanager, sre, "Уведомление дежурному")
+Rel(grafana, prometheus, "PromQL")
+Rel(grafana, loki, "LogQL")
+Rel(grafana, tempo, "Поиск трейсов")
+Rel(sre, grafana, "Смотрит дашборды")
+
+SHOW_LEGEND()
+@enduml

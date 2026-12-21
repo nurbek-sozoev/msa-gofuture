@@ -1,0 +1,61 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+AddElementTag("new", $bgColor="#c62828", $borderColor="#8e0000", $fontColor="#ffffff", $legendText="Изменение")
+AddRelTag("new", $textColor="#c62828", $lineColor="#c62828", $legendText="Изменение")
+AddBoundaryTag("new", $borderColor="#c62828", $fontColor="#c62828", $legendText="Новая граница")
+
+LAYOUT_TOP_DOWN()
+
+title GoFuture. C2 мультитенантной платформы в одном регионе.
+
+Person(user, "Пассажир или водитель")
+Person(partner_staff, "Сотрудник партнёра")
+Person(gf_staff, "Сотрудник GoFuture")
+System_Ext(partner_idp, "Система входа партнёра", "Корпоративный SSO партнёра")
+
+System_Boundary(region, "Регион") {
+    Container(apps, "Приложения", "", "Брендированы под партнёра")
+    Container(portal, "Портал партнёра", "", "Настройки, пользователи, отчёты", $tags="new")
+
+    Container(keycloak, "Keycloak", "", "Вход, SSO, роли. Отдельный realm на партнёра", $tags="new")
+    Container(gateway, "API Gateway", "", "Проверяет токен, лимиты партнёра")
+    Container(tenant_svc, "Tenant Service", "", "Реестр партнёров, настройки, подключение", $tags="new")
+    Container(services, "Сервисы", "", "Работают в контексте tenant_id из токена")
+    ContainerQueue(kafka, "Kafka", "", "События с tenant_id")
+
+    Boundary(pg, "Кластер PostgreSQL", $tags="new") {
+        ContainerDb(db_a, "БД партнёра A", "", "", $tags="new")
+        ContainerDb(db_b, "БД партнёра B", "", "", $tags="new")
+        ContainerDb(db_tenant, "БД Tenant Service", "", "", $tags="new")
+    }
+
+    Boundary(mon, "Мониторинг") {
+        Container(prometheus, "Prometheus и Loki", "", "Метрики и логи с меткой tenant_id")
+        Container(grafana, "Grafana", "", "Дашборды по партнёрам")
+    }
+}
+
+Rel(user, apps, "")
+Rel(partner_staff, portal, "")
+Rel(gf_staff, portal, "Админка")
+Rel(apps, keycloak, "Вход", $tags="new")
+Rel(portal, keycloak, "Вход через SSO", $tags="new")
+Rel(keycloak, partner_idp, "Федерация входа", $tags="new")
+Rel(apps, gateway, "Запросы с токеном")
+Rel(portal, gateway, "Запросы с токеном", $tags="new")
+Rel(gateway, keycloak, "Ключи для проверки токена", $tags="new")
+Rel(gateway, services, "tenant_id и роли", $tags="new")
+Rel(gateway, tenant_svc, "Настройки партнёра", $tags="new")
+Rel(services, tenant_svc, "Адрес БД и флаги партнёра", $tags="new")
+Rel(services, db_a, "Только партнёр A", $tags="new")
+Rel(services, db_b, "Только партнёр B", $tags="new")
+Rel(tenant_svc, db_tenant, "")
+Rel(services, kafka, "")
+Rel(services, prometheus, "Метрики с tenant_id", $tags="new")
+Rel(grafana, prometheus, "")
+Rel(tenant_svc, prometheus, "Отчёт SLA партнёра", $tags="new")
+Rel(gf_staff, grafana, "")
+
+SHOW_LEGEND()
+@enduml

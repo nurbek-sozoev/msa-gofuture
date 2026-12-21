@@ -1,0 +1,120 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_TOP_DOWN()
+
+title GoFuture. Уровень контейнеров (C2), To-Be
+
+Person(passenger, "Пассажир")
+Person(driver, "Водитель")
+Person(manager, "Корпоративный менеджер")
+
+System_Boundary(gofuture, "GoFuture Platform") {
+    Container(app_passenger, "Пассажирское приложение", "iOS/Android/Huawei")
+    Container(app_driver, "Водительское приложение", "iOS/Android/Huawei")
+    Container(web_portal, "Корпоративный веб-портал", "React/Vue.js")
+
+    Container(gateway, "API Gateway", "Kong", "Маршрутизация /api/v1 в сервисы или в монолит, проверка токенов, адаптеры старых версий API")
+
+    Boundary(monolith_b, "Монолит") {
+        Container(monolith, "GoFuture Monolith", "Django", "Невынесенные домены, учётные записи, админ-панель. Вызывает сервисы через ACL-клиенты")
+        ContainerDb(monolith_db, "БД монолита", "PostgreSQL RDS")
+    }
+
+    Boundary(booking_b, "Booking") {
+        Container(booking, "Booking Service", "Python/FastAPI", "Заказ и жизненный цикл поездки, назначение водителя")
+        ContainerDb(booking_db, "Booking DB", "PostgreSQL")
+    }
+
+    Boundary(driver_svc_b, "Driver") {
+        Container(driver_svc, "Driver Service", "Python/FastAPI", "Профиль, документы, статус на линии, рейтинг")
+        ContainerDb(driver_db, "Driver DB", "PostgreSQL")
+    }
+
+    Boundary(geo_b, "Geography") {
+        Container(geo, "Geography Service", "Python/FastAPI", "Координаты водителей, геопоиск, маршруты и ETA")
+        ContainerDb(geo_db, "Geo Index", "Elasticsearch + Redis")
+    }
+
+    Boundary(pricing_b, "Pricing") {
+        Container(pricing, "Pricing Service", "Python/FastAPI", "Тарифы и динамический коэффициент по зонам")
+        ContainerDb(pricing_db, "Pricing DB", "PostgreSQL + Redis")
+    }
+
+    Boundary(payments_b, "Payments") {
+        Container(payments, "Payments Service", "Python/FastAPI", "Оплата поездок, корпоративные счета, выплаты водителям")
+        ContainerDb(payments_db, "Payments DB", "PostgreSQL")
+    }
+
+    Boundary(fraud_b, "Fraud") {
+        Container(fraud, "Fraud Service", "Python/FastAPI", "Оценка риска поездок и платежей")
+        ContainerDb(fraud_db, "Fraud DB", "PostgreSQL")
+    }
+
+    Boundary(notification_b, "Notification") {
+        Container(notification, "Notification Service", "Python/FastAPI", "Push-уведомления")
+        ContainerDb(notification_db, "Notification DB", "PostgreSQL")
+    }
+
+    Boundary(analytics_b, "Analytics") {
+        Container(analytics, "Analytics Service", "Flink", "Потоковая обработка событий")
+        ContainerDb(analytics_db, "Analytics DB", "ClickHouse")
+    }
+
+    ContainerQueue(kafka, "Шина событий", "Kafka + Schema Registry", "Доменные события, схемы с обратной совместимостью")
+    Container(cdc, "CDC", "Debezium", "Публикует изменения таблиц монолита в Kafka, обратная репликация на время отката")
+}
+
+System_Ext(yandex_pay, "Yandex Pay")
+System_Ext(yandex_maps, "Yandex Карты")
+System_Ext(push, "FCM / APNs / Huawei Push Kit")
+System_Ext(bank_api, "API банков")
+
+Rel(passenger, app_passenger, "Использует")
+Rel(driver, app_driver, "Использует")
+Rel(manager, web_portal, "Использует")
+
+Rel(app_passenger, gateway, "REST", "HTTPS")
+Rel(app_driver, gateway, "REST, координаты", "HTTPS")
+Rel(web_portal, gateway, "REST", "HTTPS")
+
+Rel(gateway, monolith, "Невынесенные маршруты", "REST")
+Rel(gateway, booking, "/api/v1/trips", "REST")
+Rel(gateway, driver_svc, "/api/v1/drivers", "REST")
+Rel(gateway, geo, "/api/v1/locations", "REST")
+Rel(gateway, pricing, "/api/v1/prices", "REST")
+Rel(gateway, payments, "/api/v1/payments", "REST")
+
+Rel(monolith, monolith_db, "ORM")
+Rel(monolith, booking, "ACL-клиент", "REST")
+Rel_U(cdc, monolith_db, "Читает WAL")
+Rel(cdc, kafka, "События изменений")
+
+Rel(booking, booking_db, "SQL")
+Rel(booking, pricing, "Цена заказа", "REST")
+Rel(booking, geo, "Кандидаты в водители", "REST")
+Rel(driver_svc, driver_db, "SQL")
+Rel(geo, geo_db, "Геозапросы")
+Rel(geo, yandex_maps, "Маршруты", "REST")
+Rel(pricing, pricing_db, "SQL")
+Rel(payments, payments_db, "SQL")
+Rel(payments, fraud, "Проверка платежа", "REST")
+Rel(payments, yandex_pay, "Списания", "REST")
+Rel(payments, bank_api, "Выплаты", "REST")
+Rel(fraud, fraud_db, "SQL")
+Rel(notification, notification_db, "SQL")
+Rel(notification, push, "Push", "REST")
+Rel(analytics, analytics_db, "Запись")
+
+Rel(booking, kafka, "Trip*, outbox")
+Rel(driver_svc, kafka, "Driver*, outbox")
+Rel(geo, kafka, "DriverLocationUpdated")
+Rel(payments, kafka, "Payment*, Payout*, outbox")
+Rel(kafka, pricing, "Спрос и предложение по зонам")
+Rel(kafka, notification, "События для уведомлений")
+Rel(kafka, fraud, "События поездок и платежей")
+Rel(kafka, analytics, "Все события")
+Rel(kafka, monolith, "События вынесенных доменов")
+
+SHOW_LEGEND()
+@enduml

@@ -1,0 +1,44 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+AddElementTag("new", $bgColor="#c62828", $borderColor="#8e0000", $fontColor="#ffffff", $legendText="Изменение")
+AddRelTag("new", $textColor="#c62828", $lineColor="#c62828", $legendText="Изменение")
+AddRelTag("backup", $textColor="#1565c0", $lineColor="#1565c0", $legendText="Резервное копирование")
+
+LAYOUT_LEFT_RIGHT()
+
+title GoFuture. Репликация данных между регионами.
+
+Boundary(ru, "ru, Москва") {
+    ContainerDb(ru_pg, "Основная БД")
+    ContainerDb(ru_backup, "Резервные копии")
+}
+
+Boundary(sg, "sg, Сингапур") {
+    ContainerDb(sg_pg, "Основная БД")
+    ContainerDb(sg_replica, "Копия БД id", "", "", $tags="new")
+}
+
+Boundary(id, "id, Джакарта") {
+    ContainerDb(id_pg, "Основная БД")
+    ContainerDb(id_replica, "Копия БД sg", "", "", $tags="new")
+}
+
+Boundary(br, "br, Сан-Паулу") {
+    ContainerDb(br_pg, "Основная БД")
+    ContainerDb(br_replica, "Копия БД mx", "", "", $tags="new")
+}
+
+Boundary(mx, "mx, Мексика") {
+    ContainerDb(mx_pg, "Основная БД")
+    ContainerDb(mx_replica, "Копия БД br", "", "", $tags="new")
+}
+
+Rel(ru_pg, ru_backup, "", $tags="backup")
+Rel(sg_pg, id_replica, "Асинхронно", $tags="new")
+Rel(id_pg, sg_replica, "Асинхронно", $tags="new")
+Rel(br_pg, mx_replica, "Асинхронно", $tags="new")
+Rel(mx_pg, br_replica, "Асинхронно", $tags="new")
+
+SHOW_LEGEND()
+@enduml

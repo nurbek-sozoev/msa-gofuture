@@ -1,0 +1,55 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+AddElementTag("new", $bgColor="#c62828", $borderColor="#8e0000", $fontColor="#ffffff", $legendText="Изменение")
+
+AddRelTag("new", $textColor="#c62828", $lineColor="#c62828", $legendText="Изменение")
+AddRelTag("failover", $textColor="#c62828", $lineColor="#c62828", $lineStyle=DashedLine(), $legendText="Путь при отказе")
+
+LAYOUT_TOP_DOWN()
+
+title GoFuture. Аварийное переключение на примере пары регионов sg и id.
+
+Person(user_sg, "Пользователь в Сингапуре")
+Container(dns, "DNS", "", "Выбирает регион и проверяет, что он работает", $tags="new")
+Person(sre, "Дежурный SRE")
+
+System_Boundary(sg, "Регион sg") {
+    Container(sg_edge, "[1] Вход в регион", "", "Защита и балансировщик")
+    Container(sg_svc, "[2] Сервисы")
+    ContainerQueue(sg_kafka, "[3] Kafka")
+    ContainerDb(sg_pg, "[4] Основная БД")
+    ContainerDb(sg_pg_sb, "Реплика БД в другой зоне", "", "", $tags="new")
+    ContainerDb(sg_rep, "Копия БД региона id")
+}
+
+System_Boundary(id, "Регион id") {
+    Container(id_edge, "Вход в регион")
+    Container(id_svc, "Сервисы")
+    ContainerDb(id_pg, "Основная БД")
+    ContainerDb(id_rep, "Копия БД региона sg", "", "", $tags="new")
+    Container(runbook, "Сценарий переключения", "", "", $tags="new")
+}
+
+System_Ext(providers, "[5] Внешние провайдеры", "Оплата, карты")
+
+Rel(user_sg, dns, "Запрос адреса")
+Rel(dns, sg_edge, "Обычный режим")
+Rel(dns, id_edge, "[6] Регион sg отказал", $tags="failover")
+Rel(sg_edge, sg_svc, "")
+Rel(sg_svc, sg_kafka, "")
+Rel(sg_svc, sg_pg, "")
+Rel(sg_pg, sg_pg_sb, "Копирование", $tags="new")
+Rel(sg_svc, sg_pg_sb, "Зона БД отказала", $tags="failover")
+Rel(sg_pg, id_rep, "Копирование", $tags="new")
+Rel(id_pg, sg_rep, "Копирование")
+Rel(sg_svc, providers, "Таймаут", $tags="new")
+Rel(id_edge, id_svc, "")
+Rel(id_svc, id_pg, "")
+Rel(id_svc, id_rep, "Данные пользователей sg", $tags="failover")
+Rel(dns, sre, "Алерт", $tags="new")
+Rel(sre, runbook, "Запускает", $tags="new")
+Rel(runbook, id_rep, "Делает основной", $tags="new")
+
+SHOW_LEGEND()
+@enduml

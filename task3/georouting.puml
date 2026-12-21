@@ -1,0 +1,43 @@
+@startuml
+title GoFuture. Геомаршрутизация пользователя к региону
+
+skinparam sequenceMessageAlign center
+skinparam ArrowColor #333333
+
+actor "Пассажир" as user
+participant "Мобильное приложение" as app
+participant "Amazon Route 53" as dns #ffcdd2
+participant "Защита от DDoS и WAF\nрегиона" as edge #ffcdd2
+participant "L7-балансировщик\nи API Gateway" as gw
+participant "Booking Service\nрегиона поездки" as booking
+participant "API профиля\nдомашнего региона" as home
+
+user -> app : Открывает приложение
+app -> dns : DNS-запрос api.gofuture.com
+note right of dns #ffebee
+Страна определяется по IP-адресу клиента.
+Запись выбирается по таблице "страна - регион".
+Проверка состояния региона каждые 10 секунд.
+TTL записи 60 секунд.
+end note
+
+alt Регион страны работает
+    dns --> app : Адрес балансировщика региона страны
+else Регион страны не прошёл 3 проверки подряд
+    dns --> app : Адрес балансировщика региона-пары
+end
+
+app -> edge : POST /api/v1/trips, точка подачи
+edge -> gw : Запрос прошёл правила WAF
+gw -> gw : Проверка токена.\nВ токене есть home_region пассажира
+gw -> booking : Создать заказ
+
+alt home_region совпадает с регионом поездки
+    booking -> booking : Профиль пассажира в локальной БД
+else Пассажир в поездке за пределами домашнего региона
+    booking -> home : Запрос имени и рейтинга пассажира, mTLS
+    home --> booking : Только поля, нужные для поездки
+end
+
+booking --> app : Заказ создан
+@enduml

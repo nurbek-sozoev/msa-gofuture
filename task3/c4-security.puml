@@ -1,0 +1,63 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+AddElementTag("new", $bgColor="#c62828", $borderColor="#8e0000", $fontColor="#ffffff", $legendText="Изменение")
+AddRelTag("new", $textColor="#c62828", $lineColor="#c62828", $legendText="Изменение")
+AddBoundaryTag("new", $borderColor="#c62828", $fontColor="#c62828", $legendText="Новая граница сети")
+
+LAYOUT_TOP_DOWN()
+
+title GoFuture. C2 диаграмма одного региона с инструментами защиты.
+
+Person(passenger, "Пассажир")
+Person(driver, "Водитель")
+Person(sre, "Дежурный")
+
+Container(dns, "DNS", "", "Направляет в регион", $tags="new")
+
+System_Boundary(region, "Регион") {
+    Container(apps, "Приложения")
+
+    Boundary(edge, "Публичная подсеть", $tags="new") {
+        Container(ddos, "Защита от DDoS", "", "", $tags="new")
+        Container(waf, "WAF", "", "Фильтрует атаки и ботов", $tags="new")
+        Container(alb, "Балансировщик")
+    }
+
+    Boundary(app_net, "Подсеть приложений", $tags="new") {
+        Container(gateway, "API Gateway", "", "Проверяет токен")
+        Container(services, "Сервисы")
+        Container(mesh, "Service mesh", "", "mTLS между сервисами", $tags="new")
+        Container(egress, "Межсетевой экран", "", "Выпускает только к разрешённым адресам", $tags="new")
+    }
+
+    Boundary(data_net, "Подсеть данных", $tags="new") {
+        ContainerDb(dbs, "БД", "", "Шифрование на диске")
+        ContainerQueue(kafka, "Kafka")
+    }
+
+    Container(secrets, "Секреты и ключи", "", "", $tags="new")
+    Container(monitoring, "Мониторинг")
+}
+
+System_Ext(providers, "Внешние провайдеры", "Оплата, карты, push, банки")
+
+Rel(passenger, apps, "")
+Rel(driver, apps, "")
+Rel(apps, dns, "Адрес региона", $tags="new")
+Rel(apps, ddos, "Запросы", $tags="new")
+Rel(ddos, waf, "", $tags="new")
+Rel(waf, alb, "", $tags="new")
+Rel(alb, gateway, "")
+Rel(gateway, services, "mTLS", $tags="new")
+Rel(mesh, services, "Сертификаты", $tags="new")
+Rel(services, dbs, "TLS")
+Rel(services, kafka, "TLS")
+Rel(services, egress, "", $tags="new")
+Rel(egress, providers, "", $tags="new")
+Rel(services, secrets, "Пароли и ключи", $tags="new")
+Rel(waf, monitoring, "Журнал атак", $tags="new")
+Rel(monitoring, sre, "Алерты")
+
+SHOW_LEGEND()
+@enduml
